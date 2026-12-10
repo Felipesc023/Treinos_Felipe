@@ -5,7 +5,7 @@ import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { COOKIE, makeSession, safeEqual } from '@/lib/auth';
-import { db } from '@/lib/db';
+import { patch, q, upsert } from '@/lib/db';
 import { env } from '@/lib/env';
 import { healthEventSchema } from '@/lib/health';
 import { addDays, isValidISODate, parseTime } from '@/lib/planner';
@@ -44,13 +44,12 @@ export async function createRace(form: FormData) {
   const goal = String(raw.goal_time ?? '').trim();
   const goal_time_seconds = goal ? parseTime(goal) : null;
   if (goal && !goal_time_seconds) throw new Error('Meta de tempo inválida (use mm:ss).');
-  const { error } = await db().from('races').insert({ ...parsed, goal_time_seconds });
-  if (error) throw new Error(error.message);
+  await upsert('races', [{ ...parsed, goal_time_seconds }]);
   revalidatePath('/', 'layout');
 }
 
 export async function deleteRace(form: FormData) {
-  await db().from('races').delete().eq('id', z.string().uuid().parse(form.get('id')));
+  await q('delete from races where id=$1', [z.string().uuid().parse(form.get('id'))]);
   revalidatePath('/', 'layout');
 }
 
@@ -58,13 +57,12 @@ export async function addPr(form: FormData) {
   const distance_m = Math.round(z.coerce.number().min(0.4).max(200).parse(String(form.get('km')).replace(',', '.')) * 1000);
   const time_seconds = parseTime(String(form.get('time') ?? ''));
   if (!time_seconds) throw new Error('Tempo inválido (use mm:ss).');
-  const { error } = await db().from('personal_records').insert({ distance_m, time_seconds, achieved_on: todayISO() });
-  if (error) throw new Error(error.message);
+  await upsert('personal_records', [{ distance_m, time_seconds, achieved_on: todayISO() }]);
   revalidatePath('/', 'layout');
 }
 
 export async function deletePr(form: FormData) {
-  await db().from('personal_records').delete().eq('id', z.string().uuid().parse(form.get('id')));
+  await q('delete from personal_records where id=$1', [z.string().uuid().parse(form.get('id'))]);
   revalidatePath('/', 'layout');
 }
 
@@ -75,11 +73,10 @@ export async function syncStrava() {
 
 export async function confirmHealthEvent(form: FormData) {
   const e = healthEventSchema.parse(Object.fromEntries(form));
-  const { error } = await db().from('health_events').insert({
+  await upsert('health_events', [{
     kind: e.kind, mode: e.mode, body_region: e.region ?? null, severity: e.severity ?? null,
     started_on: e.from, expected_end_on: e.to, status: 'ativo',
-  });
-  if (error) throw new Error(error.message);
+  }]);
   revalidatePath('/', 'layout');
   redirect('/calendario');
 }
@@ -87,8 +84,7 @@ export async function confirmHealthEvent(form: FormData) {
 /** "Estou liberado/recuperado": o último dia afastado passa a ser ontem, e a retomada começa hoje. */
 export async function endHealthEvent(form: FormData) {
   const id = z.string().uuid().parse(form.get('id'));
-  const { error } = await db().from('health_events').update({ ended_on: addDays(todayISO(), -1), status: 'resolvido' }).eq('id', id);
-  if (error) throw new Error(error.message);
+  await patch('health_events', { ended_on: addDays(todayISO(), -1), status: 'resolvido' }, 'id', id);
   revalidatePath('/', 'layout');
 }
 
@@ -101,9 +97,7 @@ const skipSchema = z.object({
 /** Idempotente: marcar duas vezes o mesmo treino não duplica. */
 export async function skipWorkout(form: FormData) {
   const s = skipSchema.parse(Object.fromEntries(form));
-  const { error } = await db().from('skipped_workouts')
-    .upsert({ skipped_on: s.date, workout_type: s.type, reason: s.reason }, { onConflict: 'skipped_on,workout_type', ignoreDuplicates: true });
-  if (error) throw new Error(error.message);
+  await upsert('skipped_workouts', [{ skipped_on: s.date, workout_type: s.type, reason: s.reason }], ['skipped_on', 'workout_type'], true);
   revalidatePath('/', 'layout');
 }
 
@@ -122,19 +116,15 @@ const otherSchema = z.object({
 export async function didOther(form: FormData) {
   const o = otherSchema.parse(Object.fromEntries(form));
   if (o.date > todayISO()) throw new Error('Não dá para registrar um dia que ainda não chegou.');
-  const sb = db();
   if (o.type !== 'descanso') {
-    const { error } = await sb.from('skipped_workouts')
-      .upsert({ skipped_on: o.date, workout_type: o.type, reason: 'sem_tempo' }, { onConflict: 'skipped_on,workout_type', ignoreDuplicates: true });
-    if (error) throw new Error(error.message);
+    await upsert('skipped_workouts', [{ skipped_on: o.date, workout_type: o.type, reason: 'sem_tempo' }], ['skipped_on', 'workout_type'], true);
   }
   const what = OTHER[o.kind];
   if (what) {
     // um registro novo a cada vez: dois jogos, ou corrida + bike, no mesmo dia ficam todos guardados
-    const { error } = await sb.from('workout_executions').insert(
+    await upsert('workout_executions', [
       { executed_on: o.date, source: 'manual', external_id: `${o.date}-outro-${crypto.randomUUID().slice(0, 8)}`, name: `Outra: ${what[0]}`, sport: what[1], duration_s: o.minutes * 60 },
-    );
-    if (error) throw new Error(error.message);
+    ]);
   }
   revalidatePath('/', 'layout');
 }
@@ -142,17 +132,15 @@ export async function didOther(form: FormData) {
 /** Desfaz tudo que foi marcado à mão no dia ("fiz", "não fiz" e todas as "outras coisas"); o Strava não é tocado. */
 export async function clearDay(form: FormData) {
   const s = otherSchema.pick({ date: true, type: true }).parse(Object.fromEntries(form));
-  const sb = db();
-  await sb.from('skipped_workouts').delete().eq('skipped_on', s.date).eq('workout_type', s.type);
-  await sb.from('workout_executions').delete().eq('source', 'manual').eq('executed_on', s.date).or(`external_id.eq.${s.date}-${s.type},external_id.like.${s.date}-outro-*`);
+  await q('delete from skipped_workouts where skipped_on=$1 and workout_type=$2', [s.date, s.type]);
+  await q(`delete from workout_executions where source='manual' and executed_on=$1 and (external_id=$2 or external_id like $3)`, [s.date, `${s.date}-${s.type}`, `${s.date}-outro-%`]);
   revalidatePath('/', 'layout');
 }
 
 /** Remove um registro feito à mão (o Strava não é tocado). */
 export async function removeExec(form: FormData) {
   const id = z.string().uuid().parse(form.get('id'));
-  const { error } = await db().from('workout_executions').delete().eq('id', id).eq('source', 'manual');
-  if (error) throw new Error(error.message);
+  await q(`delete from workout_executions where id=$1 and source='manual'`, [id]);
   revalidatePath('/', 'layout');
 }
 
@@ -166,9 +154,11 @@ export async function saveSettings(form: FormData) {
   const s = settingsSchema.parse({ runs: form.get('runs'), gym: form.get('gym'), rest: form.getAll('rest') });
   // os treinos precisam caber nos dias livres
   if (s.runs + s.gym > 7 - new Set(s.rest).size) redirect('/perfil?cfg=erro');
-  const { error } = await db().from('athlete_settings')
-    .upsert({ id: 1, runs_per_week: s.runs, gym_per_week: s.gym, rest_days: [...new Set(s.rest)] });
-  if (error) throw new Error(error.message);
+  await q(
+    `insert into athlete_settings (id, runs_per_week, gym_per_week, rest_days) values (1, $1, $2, $3)
+     on conflict (id) do update set runs_per_week=excluded.runs_per_week, gym_per_week=excluded.gym_per_week, rest_days=excluded.rest_days`,
+    [s.runs, s.gym, [...new Set(s.rest)]],
+  );
   revalidatePath('/', 'layout');
   redirect('/perfil?cfg=ok');
 }
@@ -178,10 +168,8 @@ export async function markDone(form: FormData) {
   const s = skipSchema.pick({ date: true, type: true }).parse(Object.fromEntries(form));
   if (s.date > todayISO()) throw new Error('Não dá para registrar um dia que ainda não chegou.');
   const gym = s.type.startsWith('academia');
-  const { error } = await db().from('workout_executions').upsert(
+  await upsert('workout_executions', [
     { executed_on: s.date, source: 'manual', external_id: `${s.date}-${s.type}`, name: gym ? 'Academia' : 'Corrida', sport: gym ? 'WeightTraining' : 'Run' },
-    { onConflict: 'source,external_id', ignoreDuplicates: true },
-  );
-  if (error) throw new Error(error.message);
+  ], ['source', 'external_id'], true);
   revalidatePath('/', 'layout');
 }

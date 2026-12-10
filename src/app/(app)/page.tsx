@@ -9,7 +9,7 @@ import { evaluateWorkout, weekSummary } from '@/lib/evaluate';
 import { blockingAt, toHealthInput } from '@/lib/health';
 import { addDays, diffDays, formatTime, weekDates, weekStartSunday, weekdayName } from '@/lib/planner';
 import { assessRaceGoal, type PlanDay } from '@/lib/plan';
-import { db, type ExecRow } from '@/lib/db';
+import { q, type ExecRow } from '@/lib/db';
 import { loadState } from '@/lib/state';
 import { PHASE_PT, dayMonth, dayMonthLong } from '@/lib/ui';
 
@@ -19,12 +19,11 @@ const br = (d: string) => `${d.slice(8)}/${d.slice(5, 7)}`;
 
 export default async function Hoje() {
   // o último treino (com as voltas) vem na mesma ida ao banco que o resto: não depende do estado
-  const [s, { data: lastRows }] = await Promise.all([
+  const [s, recent] = await Promise.all([
     loadState(),
-    db().from('workout_executions').select('*').order('executed_on', { ascending: false }).limit(6),
+    q<ExecRow>('select * from workout_executions order by executed_on desc limit 6'),
   ]);
   // todas as atividades do dia mais recente (corrida + futebol, dois treinos…), não só uma
-  const recent = (lastRows ?? []) as ExecRow[];
   const lastDay = recent[0]?.executed_on;
   const last = recent.filter((e) => e.executed_on === lastDay);
   const race = s.nextRace;

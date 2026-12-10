@@ -4,7 +4,7 @@ import { DayActions } from '@/components/forms';
 import { Icon } from '@/components/icons';
 import { Tag } from '@/components/tag';
 import { EvalNotes, Steps } from '@/components/workout-card';
-import { db, type ExecRow } from '@/lib/db';
+import { q, type ExecRow } from '@/lib/db';
 import { historyDay, type HistoryRow } from '@/lib/history';
 import { evaluateWorkout } from '@/lib/evaluate';
 import { STATE_UI, dayState } from '@/lib/daystate';
@@ -38,17 +38,15 @@ export default async function Calendario({ searchParams }: { searchParams: Promi
   const cells: (string | null)[] = [...Array<null>(weekdayOf(first)).fill(null), ...monthDays];
 
   // tudo numa ida só ao banco: o mês, o dia aberto e o estado geral não dependem uns dos outros
-  const [s, exR, fullR, histR, skR] = await Promise.all([
+  const [s, ex, full, hist, sk] = await Promise.all([
     loadState(),
-    db().from('workout_executions').select('id,executed_on,source,name,sport,distance_m,duration_s,avg_pace_s_km,avg_hr,max_hr,calories').gte('executed_on', first).lt('executed_on', nextMonthFirst).order('executed_on'),
+    q<ExecRow>('select id,executed_on,source,name,sport,distance_m,duration_s,avg_pace_s_km,avg_hr,max_hr,calories from workout_executions where executed_on >= $1 and executed_on < $2 order by executed_on', [first, nextMonthFirst]),
     // voltas (JSON pesado) só do dia aberto
-    db().from('workout_executions').select('*').eq('executed_on', sel0),
+    q<ExecRow>('select * from workout_executions where executed_on=$1', [sel0]),
     // plano que você realmente seguiu (tem prioridade sobre o recalculado nas datas que cobre)
-    db().from('planned_history').select('*').gte('date', first).lt('date', nextMonthFirst),
-    db().from('skipped_workouts').select('skipped_on,workout_type').gte('skipped_on', first).lt('skipped_on', nextMonthFirst),
+    q<HistoryRow>('select * from planned_history where date >= $1 and date < $2', [first, nextMonthFirst]),
+    q<{ skipped_on: string; workout_type: string }>('select skipped_on, workout_type from skipped_workouts where skipped_on >= $1 and skipped_on < $2', [first, nextMonthFirst]),
   ]);
-  for (const r of [exR, fullR, histR, skR]) if (r.error) throw new Error(r.error.message);
-  const { data: ex } = exR, { data: full } = fullR, { data: hist } = histR, { data: sk } = skR;
   const followed = new Map(((hist ?? []) as HistoryRow[]).map((h) => [h.date, historyDay(h)]));
   const done = new Map<string, ExecRow[]>();
   for (const e of (ex ?? []) as ExecRow[]) done.set(e.executed_on, [...(done.get(e.executed_on) ?? []), e]);

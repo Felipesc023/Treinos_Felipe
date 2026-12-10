@@ -1,4 +1,4 @@
-import { db, type ExecRow, type HealthEventRow, type PrRow, type RaceRow, type SettingsRow, type SkippedRow } from '@/lib/db';
+import { q, type ExecRow, type HealthEventRow, type PrRow, type RaceRow, type SettingsRow, type SkippedRow } from '@/lib/db';
 import { toHealthInput } from '@/lib/health';
 import { DEFAULT_SETTINGS, addDays, type PlannedWorkout, fitnessFrom, referencePace5k, weekDates, weekStartSunday, zonesFrom, type Fitness, type ISODate, type WorkoutType } from '@/lib/planner';
 import type { Zones } from '@/lib/evaluate';
@@ -69,31 +69,25 @@ export type BaseData = Pick<AppState, 'today' | 'races' | 'nextRace' | 'prs' | '
 /** Só leituras do banco (sem montar plano): o que as telas simples (Provas, Perfil, Saúde) precisam. */
 export async function loadData(): Promise<BaseData> {
   const today = todayISO();
-  const sb = db();
-  const [races, prs, execs, strava, health, skipped, settings] = await Promise.all([
-    sb.from('races').select('*').gte('race_date', today).order('race_date'),
-    sb.from('personal_records').select('*').order('distance_m'),
+  const [raceRows, prs, execs120, [strava], health, skipped, [settings]] = await Promise.all([
+    q<RaceRow>('select * from races where race_date >= $1 order by race_date', [today]),
+    q<PrRow>('select * from personal_records order by distance_m'),
     // uma leitura só das execuções (120 dias, sem as voltas: o JSON das voltas é pesado e só a tela do treino usa)
-    sb.from('workout_executions').select(EXEC_COLS).gte('executed_on', addDays(today, -120)).order('executed_on', { ascending: false }),
-    sb.from('integrations').select('status,last_synced_at').eq('provider', 'strava').maybeSingle(),
+    q<ExecRow>(`select ${EXEC_COLS} from workout_executions where executed_on >= $1 order by executed_on desc`, [addDays(today, -120)]),
+    q<{ status: string; last_synced_at: string | null }>(`select status, last_synced_at from integrations where provider='strava'`),
     // ativos, ou resolvidos há pouco (a retomada continua depois do "liberado")
-    sb.from('health_events').select('*').or(`status.eq.ativo,ended_on.gte.${addDays(today, -90)}`).order('started_on'),
-    sb.from('skipped_workouts').select('*').gte('skipped_on', addDays(today, -30)),
-    sb.from('athlete_settings').select('*').eq('id', 1).maybeSingle(),
+    q<HealthEventRow>(`select * from health_events where status='ativo' or ended_on >= $1 order by started_on`, [addDays(today, -90)]),
+    q<SkippedRow>('select * from skipped_workouts where skipped_on >= $1', [addDays(today, -30)]),
+    q<SettingsRow>('select * from athlete_settings where id=1'),
   ]);
-  for (const r of [races, prs, execs, health, skipped, settings]) if (r.error) throw new Error(r.error.message);
 
-  const raceRows = (races.data ?? []) as RaceRow[];
-  const execs120 = (execs.data ?? []) as ExecRow[];
   return {
     today, races: raceRows, execs120, maxHr: estimateMaxHr(execs120),
     nextRace: raceRows.find((r) => r.priority === 'A') ?? raceRows[0] ?? null,
-    prs: (prs.data ?? []) as PrRow[],
-    health: (health.data ?? []) as HealthEventRow[],
-    skipped: (skipped.data ?? []) as SkippedRow[],
-    settings: (settings.data ?? DEFAULT_SETTINGS_ROW) as SettingsRow,
+    prs, health, skipped,
+    settings: settings ?? DEFAULT_SETTINGS_ROW,
     fitness: fitnessFrom(execs120.filter((e) => isRun(e.sport)), today),
-    strava: strava.data ? { status: strava.data.status, lastSyncedAt: strava.data.last_synced_at } : null,
+    strava: strava ? { status: strava.status, lastSyncedAt: strava.last_synced_at } : null,
   };
 }
 

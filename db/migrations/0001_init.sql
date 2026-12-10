@@ -1,4 +1,4 @@
--- App single-user. Acesso só pelo servidor (service role); RLS ligado e sem policies = anon/authenticated não leem nada.
+-- App single-user, acesso só pelo servidor (conexão direta ao Postgres do Neon).
 
 create table races (
   id uuid primary key default gen_random_uuid(),
@@ -62,8 +62,3 @@ create table ingestion_events (
   processed_at timestamptz
 );
 
-alter table races enable row level security;
-alter table personal_records enable row level security;
-alter table integrations enable row level security;
-alter table workout_executions enable row level security;
-alter table ingestion_events enable row level security;

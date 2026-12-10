@@ -16,7 +16,7 @@ npm run dev         # http://localhost:3000
 
 ## Configuração (uma vez)
 
-1. **Supabase:** crie um projeto → SQL Editor → cole `supabase/migrations/0001_init.sql` e execute. Em *Project Settings → API* copie a URL e a `service_role` key para `.env.local` (`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`). A chave nunca vai para o navegador; o RLS fica ligado sem policies.
+1. **Neon:** crie um projeto → rode em ordem os arquivos de `db/migrations/` (SQL Editor do console, ou `psql`). Copie a connection string (com pooler) para `DATABASE_URL` no `.env.local`. O banco só é acessado pelo servidor; a string nunca vai para o navegador.
 2. **Segredos locais:** `APP_PIN` (6–8 dígitos), `SESSION_SECRET` e `ENCRYPTION_KEY` (`openssl rand -hex 32`), `STRAVA_VERIFY_TOKEN` (texto livre).
 3. **Strava:** em strava.com/settings/api crie o app. *Authorization Callback Domain* = domínio do site (`localhost` para testar). Copie Client ID/Secret para `.env.local`. Em *Perfil → Conectar Strava* o app pede `activity:read_all`.
 4. **Webhook da Strava** (só funciona com o site publicado em HTTPS, não em localhost):

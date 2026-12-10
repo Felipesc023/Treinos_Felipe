@@ -1,4 +1,4 @@
--- Eventos de saúde (afastamento/dor) e treinos que o atleta marcou como "não deu". RLS ligado, sem policies.
+-- Eventos de saúde (afastamento/dor) e treinos que o atleta marcou como "não deu".
 create table health_events (
   id uuid primary key default gen_random_uuid(),
   kind text not null check (kind in ('afastamento','dor')),
@@ -21,5 +21,3 @@ create table skipped_workouts (
   unique (skipped_on, workout_type)
 );
 
-alter table health_events enable row level security;
-alter table skipped_workouts enable row level security;
