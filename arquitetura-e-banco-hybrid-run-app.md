@@ -34,7 +34,7 @@ Como é um app de uma pessoa só, **a arquitetura certa é um monólito simples*
 └───────────────────────────┼───────────────────────────────┘
                             │ Drizzle ORM
               ┌─────────────▼──────────────┐
-              │ PostgreSQL (Supabase)      │
+              │ PostgreSQL (Neon)          │
               └────────────────────────────┘
         Vercel Cron (diário) → recalcula "hoje" / sincroniza Strava
 ```
@@ -49,10 +49,10 @@ Como é um app de uma pessoa só, **a arquitetura certa é um monólito simples*
 | Back-end | **Server Actions + Route Handlers do próprio Next.js** | NestJS separado seria exagero para 1 usuário |
 | Motor de planejamento | **Módulo TypeScript puro** em `/lib/planner` | Funções puras = fácil de testar com Vitest |
 | ORM | **Drizzle ORM** | Tipado, migrations simples, leve |
-| Banco | **PostgreSQL (Supabase)** | Free tier cobre com folga; backups automáticos |
+| Banco | **PostgreSQL (Neon)** | Free tier cobre com folga; branches e restauração instantânea |
 | Validação | **Zod** | Schemas compartilhados entre forms e servidor |
 | Datas | **date-fns** (ou Temporal quando estável) | Ver armadilha de datas abaixo |
-| Hospedagem | **Vercel** (app) + **Supabase** (banco) | Custo ≈ R$ 0 para uso pessoal |
+| Hospedagem | **Vercel** (app) + **Neon** (banco) | Custo ≈ R$ 0 para uso pessoal |
 | Jobs | **Vercel Cron** | Rotina diária; sem fila/worker |
 | Testes | **Vitest** (planner) + **Playwright** (fluxos críticos) | Foco de teste onde está o risco |
 | Observabilidade | **Sentry** (opcional) | Erros em produção |
@@ -113,7 +113,7 @@ Recomendação mínima (30 minutos de implementação):
 
 ## 2.8 Custos estimados (uso pessoal)
 
-Vercel Hobby + Supabase Free: **R$ 0/mês**. A API do Strava é gratuita, mas a documentação diz que criar o app exige assinatura Strava ativa. Se for usar o Apple Saúde via app exportador (seção 2.9), ele tem automações premium (assinatura ou compra no app). Outros custos possíveis: domínio próprio (~R$ 40/ano) e Vercel Pro se quiser proteção por senha nativa.
+Vercel Hobby + Neon Free: **R$ 0/mês**. A API do Strava é gratuita, mas a documentação diz que criar o app exige assinatura Strava ativa. Se for usar o Apple Saúde via app exportador (seção 2.9), ele tem automações premium (assinatura ou compra no app). Outros custos possíveis: domínio próprio (~R$ 40/ano) e Vercel Pro se quiser proteção por senha nativa.
 
 ---
 
