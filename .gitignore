@@ -6,4 +6,9 @@ dist
 .vercel
 coverage
 *.tsbuildinfo
-.neon
+
+# ferramentas de agente (skills), não fazem parte do app
+.agents/
+.aider-desk/
+.claude/
+skills-lock.json
