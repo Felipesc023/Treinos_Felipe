@@ -39,9 +39,19 @@ export default async function Hoje() {
         prs: s.prs.map((p) => ({ distanceM: p.distance_m, timeSeconds: p.time_seconds })) })
     : null;
   const ev = todays ? evaluateWorkout(todays, s.weekExecs, s.zones, s.today, s.maxHr) : null;
+  // trocas que o app percebeu sozinho (era academia e você correu…) contam como "outra coisa", sem cobrar registro
+  const skippedAll = [...s.skipped, ...s.autoSkipped.map((a) => ({ skipped_on: a.date, workout_type: a.type }))];
   const stateOf = (date: string, plan: PlanDay | undefined) => dayState({
-    plan, execs: s.weekExecs.filter((e) => e.executed_on === date), skipped: s.skipped, zones: s.zones, today: s.today, maxHr: s.maxHr,
+    plan, execs: s.weekExecs.filter((e) => e.executed_on === date), skipped: skippedAll, zones: s.zones, today: s.today, maxHr: s.maxHr,
   });
+  // um aviso só: o que você fez de diferente, o que mudou por isso e (se for o caso) o recado da tendência
+  const covered = new Set(s.autoSkipped.map((a) => a.date));
+  const adjustLines = [
+    ...s.adjustments.notes.slice(-3),
+    ...s.actual.filter((a) => a.date >= addDays(s.today, -1) && !a.title.startsWith('Corrida') && !covered.has(a.date))
+      .map((a) => `${a.title} (${a.date === s.today ? 'hoje' : 'ontem'}) entrou na carga dos próximos treinos.`),
+  ];
+  const trendLine = !away && s.trend && (s.trend.factor < 1 || s.trend.tooFast >= 2) ? s.trend.message : null;
   const todaySt = stateOf(s.today, todays);
   const kcal = s.weekExecs.reduce((n, e) => n + (e.calories ?? 0), 0);
   const sum = weekSummary(s.weekPlan, s.weekExecs, s.zones, s.today, s.maxHr);
@@ -53,7 +63,7 @@ export default async function Hoje() {
           <span className="text-[13px] font-medium text-muted">{weekdayName(s.today)}, {dayMonthLong(s.today)}</span>
           <h1 className="display m-0 text-[34px] leading-[1.05]">Hoje</h1>
         </div>
-        {(away || phase) && <span className="rounded-full bg-ink px-2.5 py-1.5 text-xs font-semibold text-white">{away ? 'Afastado' : `Fase: ${PHASE_PT[phase!]}`}</span>}
+        {(away || (phase && phase !== 'manutencao')) && <span className="rounded-full bg-ink px-2.5 py-1.5 text-xs font-semibold text-white">{away ? 'Afastado' : PHASE_PT[phase!]}</span>}
       </header>
 
       {race ? (
@@ -91,17 +101,17 @@ export default async function Hoje() {
         </section>
       ))}
 
-      {s.actual.filter((a) => a.date >= addDays(s.today, -1)).map((a) => (
-        <section key={a.date} className="flex items-center gap-3 rounded-2xl border border-line bg-surface p-3.5">
-          <Icon name="refresh" className="shrink-0 text-muted" />
-          <span className="text-[13px] leading-snug text-body"><b className="font-semibold text-ink">{a.title}</b> ({a.date === s.today ? 'hoje' : 'ontem'}) não estava no plano. Contei como carga e ajustei os próximos treinos.</span>
-        </section>
-      ))}
-
-      {!away && s.trend && (
-        <section aria-label="Tendência" className="flex items-start gap-3 rounded-2xl border border-line bg-surface p-3.5">
-          <Icon name="refresh" className="mt-0.5 shrink-0 text-muted" />
-          <span className="text-[13px] leading-snug text-body">{s.trend.message}</span>
+      {(adjustLines.length > 0 || s.adjustments.changes.length > 0 || trendLine) && (
+        <section aria-label="Ajuste do plano" className="flex flex-col gap-2 rounded-2xl border border-tintline bg-tint p-3.5">
+          <div className="flex items-center gap-2">
+            <Icon name="refresh" className="shrink-0 text-accent2" />
+            <span className="text-sm font-semibold">Ajustei seu plano</span>
+          </div>
+          <ul className="m-0 flex list-none flex-col gap-1 p-0 text-[13px] leading-snug text-body">
+            {adjustLines.map((l) => <li key={l}>{l}</li>)}
+            {s.adjustments.changes.map((l) => <li key={l} className="font-semibold text-ink">→ {l}</li>)}
+            {trendLine && <li>{trendLine}</li>}
+          </ul>
         </section>
       )}
 
@@ -120,8 +130,6 @@ export default async function Hoje() {
               <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${STATE_UI[todaySt].cls}`}>{STATE_UI[todaySt].label}</span>
             ) : ev?.status === 'feito' || ev?.status === 'parcial' ? (
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-ok"><Icon name="check" size={14} width={2.4} />Feito</span>
-            ) : todays.type !== 'prova' && !todays.type.startsWith('academia') ? (
-              <span className="inline-flex items-center gap-1.5 text-xs text-muted"><Icon name="clock" size={14} />Aguardando Strava</span>
             ) : null}
           </div>
           <WorkoutBody w={todays} />
@@ -145,9 +153,7 @@ export default async function Hoje() {
           <Link href="/calendario" className="text-[13px] font-semibold no-underline">Ver mês</Link>
         </div>
         <p className="m-0 text-xs text-muted">
-          Corridas {sum.runsDone}/{sum.runsPlanned} · Academia {sum.gymDone}/{sum.gymPlanned} · {sum.kmDone.toFixed(1).replace('.', ',')} de {sum.kmPlanned.toFixed(0)} km
-          {kcal > 0 && ` · ${kcal.toLocaleString('pt-BR')} kcal`}
-          {' · '}meta: {s.settings.runs_per_week} corrida{s.settings.runs_per_week > 1 ? 's' : ''} + {s.settings.gym_per_week} academia{s.settings.gym_per_week === 1 ? '' : 's'}
+          Corridas {sum.runsDone}/{sum.runsPlanned} · Academia {sum.gymDone}/{sum.gymPlanned} · {sum.kmDone.toFixed(1).replace('.', ',')} km{kcal > 0 && ` · ${kcal.toLocaleString('pt-BR')} kcal`}
         </p>
         <div className="grid grid-cols-7 gap-1.5">
           {week.map((d) => {
@@ -169,8 +175,8 @@ export default async function Hoje() {
         </div>
       </section>
 
-      <Link href="/saude" className="btn-outline no-underline">
-        <Icon name="care" size={20} />
+      <Link href="/saude" className="btn-ghost gap-2 no-underline">
+        <Icon name="care" size={18} />
         Estou com dor ou doente
       </Link>
 

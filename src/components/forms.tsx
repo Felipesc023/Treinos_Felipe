@@ -63,7 +63,7 @@ function OtherForm({ date, type }: { date: string; type: string }) {
   return (
     <details className="group rounded-xl border border-line2 bg-white">
       <summary className="press flex min-h-[44px] cursor-pointer list-none items-center justify-between px-4 text-sm font-semibold">
-        Fiz outra coisa (pode adicionar mais de uma)
+        Fiz outra coisa
         <span className="text-muted transition-transform duration-200 group-open:rotate-180" aria-hidden>⌄</span>
       </summary>
       <form action={didOther} className="flex flex-col gap-2 border-t border-soft p-3">
@@ -77,7 +77,7 @@ function OtherForm({ date, type }: { date: string; type: string }) {
             <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-muted" aria-hidden>min</span>
           </label>
         </div>
-        <Submit className="btn-ghost w-full">Adicionar e ajustar o plano</Submit>
+        <Submit className="btn-ghost w-full">Salvar e ajustar o plano</Submit>
       </form>
     </details>
   );

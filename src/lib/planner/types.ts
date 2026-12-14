@@ -61,6 +61,8 @@ export interface SessionRequest {
   reducible?: boolean;
   /** Não pode cair antes desta data (reencaixe de treino perdido). */
   notBefore?: ISODate;
+  /** Quantos dias do dia preferido a sessão pode andar (padrão: `maxShiftDays`; o reencaixe usa mais). */
+  flexDays?: number;
   spec?: SessionSpec;
   rationale: string;
 }

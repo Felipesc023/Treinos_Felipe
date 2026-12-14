@@ -56,7 +56,7 @@ export default async function Calendario({ searchParams }: { searchParams: Promi
   for (const [date, w] of followed) byDate.set(date, w);
   // dia afastado não cobra registro: o treino do calendário antigo não era possível
   const stateOf = (date: string) => (blockingAt(healthInputs, date) ? 'livre' : dayState({
-    plan: byDate.get(date), execs: done.get(date) ?? [], skipped: sk ?? [], zones: s.zones, today: s.today, maxHr: s.maxHr,
+    plan: byDate.get(date), execs: done.get(date) ?? [], skipped: [...sk, ...s.autoSkipped.map((a) => ({ skipped_on: a.date, workout_type: a.type }))], zones: s.zones, today: s.today, maxHr: s.maxHr,
   }));
   const selDay = byDate.get(sel);
   const isFollowed = followed.has(sel);

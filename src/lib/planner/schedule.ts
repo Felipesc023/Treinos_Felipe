@@ -60,7 +60,7 @@ export function scheduleWeek(input: ScheduleInput): ScheduleResult {
   /** Dias candidatos: dentro de ±maxShiftDays do dia preferido, na própria semana. */
   const candidateDays = (req: SessionRequest): ISODate[] =>
     days
-      .filter((d) => Math.abs(weekdayOf(d) - req.preferredWeekday) <= cfg.maxShiftDays && (!req.notBefore || d >= req.notBefore))
+      .filter((d) => Math.abs(weekdayOf(d) - req.preferredWeekday) <= (req.flexDays ?? cfg.maxShiftDays) && (!req.notBefore || d >= req.notBefore))
       .sort((a, b) =>
         Math.abs(weekdayOf(a) - req.preferredWeekday) - Math.abs(weekdayOf(b) - req.preferredWeekday)
         || a.localeCompare(b));

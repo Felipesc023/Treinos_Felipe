@@ -30,6 +30,8 @@ export interface SkippedInput { date: ISODate; type: WorkoutType; replaced?: boo
 /** Quantos dias de treinos anteriores o agendador precisa enxergar (maior janela das regras: perna ↔ corrida forte). */
 const CONTEXT_DAYS = 7;
 const KEY_TYPES: WorkoutType[] = ['intervalado', 'tempo', 'longao'];
+/** Treinos que, se ficaram para trás, tentam voltar nos próximos dias da mesma semana. */
+const RESLOT_TYPES: WorkoutType[] = [...KEY_TYPES, 'academia_inferior', 'academia_superior'];
 const isBlocking = (h: HealthInput) => h.kind === 'afastamento' || h.mode === 'parar';
 const br = (d: ISODate) => `${d.slice(8)}/${d.slice(5, 7)}`;
 
@@ -103,6 +105,8 @@ export function generatePlan(opts: {
   actual?: PlannedWorkout[];
   /** Tendência das últimas semanas: multiplica o volume das duas primeiras semanas (1 = manter). */
   loadFactor?: number;
+  /** Corridas feitas esta semana em dias que não eram de corrida: cada uma cobre uma corrida leve ainda por vir. */
+  extraRuns?: number;
 }): PlanResult {
   const { today, race } = opts;
   const cfg = DEFAULT_CONFIG;
@@ -196,12 +200,17 @@ export function generatePlan(opts: {
     });
     if (i === 0) {
       for (const sk of skipped) {
-        if (!KEY_TYPES.includes(sk.type) || sk.date >= today || sk.date < weekStart) continue;
+        if (!RESLOT_TYPES.includes(sk.type) || sk.date >= today || sk.date < weekStart) continue;
         const idx = requests.findIndex((r) => r.type === sk.type);
         if (idx < 0) continue;
         const req = requests[idx]!;
-        requests[idx] = { ...req, notBefore: today, preferredWeekday: weekdayOf(today), reducible: true,
+        requests[idx] = { ...req, notBefore: today, preferredWeekday: weekdayOf(today), flexDays: 3, reducible: true,
           rationale: `Reencaixe: ${req.title} não foi feito antes. ${req.rationale}` };
+      }
+      // correu em dia que não era de corrida: já cumpriu parte do volume da semana, então sai uma corrida leve que ainda viria
+      for (let n = opts.extraRuns ?? 0, k = requests.length - 1; k >= 0 && n > 0; k--) {
+        const r = requests[k]!;
+        if (r.type === 'leve' && !r.spec?.fartlekMin && r.preferredWeekday >= weekdayOf(today)) { requests.splice(k, 1); n--; }
       }
     }
     if (ret !== null) {

@@ -3,7 +3,8 @@ import { toHealthInput } from '@/lib/health';
 import { DEFAULT_SETTINGS, addDays, type PlannedWorkout, fitnessFrom, referencePace5k, weekDates, weekStartSunday, zonesFrom, type Fitness, type ISODate, type WorkoutType } from '@/lib/planner';
 import type { Zones } from '@/lib/evaluate';
 import { generatePlan, templateFrom, type HealthInput, type PlanDay, type PlanResult, type SkippedInput } from '@/lib/plan';
-import { offPlanLoad, substituted } from '@/lib/actual';
+import { offPlanLoad } from '@/lib/actual';
+import { describeChanges, reconcileWeek } from '@/lib/adapt';
 import { estimateMaxHr } from '@/lib/hr';
 import { weekTrend, type Trend } from '@/lib/trend';
 import { missedCandidates } from '@/lib/replan';
@@ -29,8 +30,10 @@ export interface AppState {
   plan: PlanResult | null;
   /** Atividades fora do plano dos últimos dias (futebol, bike…), já convertidas em carga. */
   actual: PlannedWorkout[];
-  /** Treinos-chave trocados por outra atividade: tratados como "não deu". */
+  /** Treinos trocados por outra atividade (academia → corrida, corrida → futebol…): tratados como "não deu", sem contar falta. */
   autoSkipped: SkippedInput[];
+  /** O que o app percebeu de diferente na semana e o que mudou nos próximos dias por causa disso. */
+  adjustments: { notes: string[]; changes: string[] };
   /** O que as últimas semanas dizem sobre as próximas (null = pouco dado ou afastado). */
   trend: Trend | null;
   /** Dias com alguma atividade registrada (Strava ou à mão): um "não fiz" nesses dias foi troca, não falta. */
@@ -39,7 +42,7 @@ export interface AppState {
   maxHr: number | null;
 }
 
-type PlanInputs = Pick<AppState, 'today' | 'nextRace' | 'prs' | 'health' | 'skipped' | 'settings' | 'fitness'> & Partial<Pick<AppState, 'actual' | 'autoSkipped' | 'trend' | 'replacedDates'>>;
+type PlanInputs = Pick<AppState, 'today' | 'nextRace' | 'prs' | 'health' | 'skipped' | 'settings' | 'fitness'> & Partial<Pick<AppState, 'actual' | 'autoSkipped' | 'trend' | 'replacedDates'>> & { extraRuns?: number };
 
 export const DEFAULT_SETTINGS_ROW: SettingsRow = { runs_per_week: DEFAULT_SETTINGS.runsPerWeek, gym_per_week: DEFAULT_SETTINGS.gymPerWeek, rest_days: [0, 3] };
 
@@ -54,6 +57,7 @@ export function buildPlan(s: PlanInputs, extra: HealthInput[] = [], today: ISODa
     skipped: [...s.skipped.map((k) => ({ date: k.skipped_on, type: k.workout_type as WorkoutType, ...(s.replacedDates?.has(k.skipped_on) && { replaced: true }) })), ...(s.autoSkipped ?? [])],
     // só o plano "de hoje" enxerga o que foi feito; os planos de dias passados (comparação) ficam como eram
     ...(today === s.today && s.actual?.length ? { actual: s.actual } : {}),
+    ...(today === s.today && s.extraRuns ? { extraRuns: s.extraRuns } : {}),
     fitness: s.fitness,
     ...(s.trend && today === s.today ? { loadFactor: s.trend.factor } : {}),
     settings: { runsPerWeek: s.settings.runs_per_week, gymPerWeek: s.settings.gym_per_week },
@@ -101,20 +105,29 @@ export async function loadState(): Promise<AppState> {
   const yesterday = addDays(today, -1);
   // ontem quase sempre está na semana já calculada; só no domingo é preciso um plano à parte
   const planned = (yesterday >= weekStart ? weekPlan : buildPlan(base, [], yesterday).days).filter((d) => d.date === yesterday);
-  const actual = offPlanLoad(execs120, today);
-  const autoSkipped = substituted(weekPlan, actual, execs120, today);
   const zones = base.prs.length ? zonesFrom(referencePace5k(base.prs.map((p) => ({ distanceM: p.distance_m, timeSeconds: p.time_seconds })))) : null;
+  // o que foi feito × o que estava planejado na semana: trocas (academia → corrida…) e corridas extras viram ajuste do plano
+  const adapt = reconcileWeek({ weekPlan, execs: execs120, zones, today });
+  const actual = [...offPlanLoad(execs120, today), ...adapt.extra];
+  const autoSkipped = adapt.replaced;
   // um plano recalculado desde 2 semanas atrás, só para comparar com o que foi feito
   const trend = weekTrend({ past: buildPlan(base, [], addDays(weekStart, -14)).days, execs: execs120, zones, maxHr, today, handled: autoSkipped.concat(base.skipped.map((k) => ({ date: k.skipped_on, type: k.workout_type as WorkoutType }))) });
   const replacedDates = new Set(execs120.map((e) => e.executed_on));
-  const withActual = { ...base, actual, autoSkipped, trend, replacedDates };
+  const withActual = { ...base, actual, autoSkipped, trend, replacedDates, extraRuns: adapt.extraRuns };
+  const plan = buildPlan(withActual);
+  const adapted = actual.length > 0 || autoSkipped.length > 0;
+  // o mesmo plano sem o ajuste: a diferença é o que o app mudou por causa do que você fez
+  const changes = adapted ? describeChanges(buildPlan({ ...base, trend, replacedDates }).days, plan.days, today) : [];
+  // treino que ficou para trás e não coube nos dias que restam: o app avisa em vez de sumir com ele
+  for (const d of plan.dropped) if (d.request.notBefore === today) changes.push(`${d.request.title} não coube nos dias que restam desta semana.`);
   return {
     ...withActual,
     maxHr,
     execs: execs120.slice(0, 10),
     weekExecs: execs120.filter((e) => e.executed_on >= weekStart),
-    plan: buildPlan(withActual),
+    plan,
     weekPlan,
+    adjustments: { notes: adapt.notes, changes },
     missed: missedCandidates({
       planned, execs: execs120,
       skipped: [...base.skipped.map((k) => ({ date: k.skipped_on, type: k.workout_type as WorkoutType })), ...autoSkipped],

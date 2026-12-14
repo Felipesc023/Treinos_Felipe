@@ -49,7 +49,6 @@ export default async function Perfil({ searchParams }: { searchParams: Promise<{
             ))}
           </div>
         </fieldset>
-        <p className="m-0 text-xs leading-snug text-muted">O treinador decide os tipos, as distâncias e a variação dos exercícios a partir do que você já corre (Strava), dos seus recordes e da fase.</p>
         <Submit className="btn w-full">Salvar</Submit>
       </form>
 

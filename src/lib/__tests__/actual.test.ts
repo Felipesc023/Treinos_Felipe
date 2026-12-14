@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { offPlanLoad, substituted } from '../actual';
+import { offPlanLoad } from '../actual';
 import { generatePlan } from '../plan';
 
 const prs = [{ distanceM: 5000, timeSeconds: 1500 }];
@@ -19,16 +19,6 @@ describe('offPlanLoad', () => {
   });
   it('ignora o que está fora da janela', () => {
     expect(offPlanLoad([{ executed_on: '2026-10-20', sport: 'Soccer', duration_s: 3000 }], '2026-11-03')).toEqual([]);
-  });
-});
-
-describe('substituted', () => {
-  it('treino-chave sem corrida e com outra atividade no dia vira "não deu"', () => {
-    const base = generatePlan({ today: '2026-11-01', prs });
-    const key = base.days.find((d) => ['intervalado', 'tempo', 'longao'].includes(d.type))!;
-    const actual = offPlanLoad([{ executed_on: key.date, sport: 'Soccer', duration_s: 3000 }], key.date, 0);
-    expect(substituted(base.days, actual, [{ executed_on: key.date, sport: 'Soccer', duration_s: 3000 }], '2026-12-31'))
-      .toEqual([{ date: key.date, type: key.type, replaced: true }]);
   });
 });
 

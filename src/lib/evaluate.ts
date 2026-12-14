@@ -24,6 +24,8 @@ export const FLAG_HIGH_HR = 'FC média alta';
 const HR_LIMIT = { leve: 0.85, longao: 0.88 } as const;
 
 const isRun = (s: string | null) => /run/i.test(s ?? '');
+/** Musculação de verdade: futebol, bike ou caminhada não contam como academia feita. */
+export const isGymSport = (s: string | null) => /weight|workout|crossfit|hiit/i.test(s ?? '');
 const isRunType = (t: string) => ['leve', 'longao', 'intervalado', 'tempo', 'ativacao'].includes(t);
 const isGymType = (t: string) => t.startsWith('academia');
 const km1 = (m: number) => (m / 1000).toFixed(1).replace('.', ',');
@@ -37,7 +39,7 @@ export function evaluateWorkout(w: PlanDay, execs: ExecLike[], zones: Zones, tod
   };
 
   if (isGymType(w.type)) {
-    const gym = day.filter((e) => !isRun(e.sport));
+    const gym = day.filter((e) => isGymSport(e.sport));
     if (!gym.length) return missing;
     const secs = gym.reduce((n, e) => n + (e.duration_s ?? 0), 0);
     const hr = gym.find((e) => e.avg_hr)?.avg_hr;

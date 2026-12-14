@@ -1,10 +1,8 @@
-import type { PlanDay, SkippedInput } from './plan';
-import { addDays, type ISODate, type PlannedWorkout, type WorkoutType } from './planner';
+import { addDays, type ISODate, type PlannedWorkout } from './planner';
 
 export interface ActualExec { executed_on: string; sport: string | null; duration_s: number | null }
 
 const isRun = (s: string | null) => /run/i.test(s ?? '');
-const KEY_TYPES: WorkoutType[] = ['intervalado', 'tempo', 'longao'];
 
 /** Esportes fora do plano e quanto pesam (intensidade 0–5, carga nas pernas 0–3). Academia e caminhada ficam de fora. */
 const SPORTS: [RegExp, { label: string; intensity: number; legLoad: number } | null][] = [
@@ -42,13 +40,4 @@ export function offPlanLoad(execs: ActualExec[], today: ISODate, windowDays = 3)
     if (!prev || w.intensity > prev.intensity) byDate.set(w.date, w);
   }
   return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
-}
-
-/** Treino-chave que ficou para trás porque o dia foi ocupado por outra atividade: conta como "não deu" e é reencaixado. */
-export function substituted(weekPlan: PlanDay[], actual: PlannedWorkout[], execs: ActualExec[], today: ISODate): SkippedInput[] {
-  const ran = new Set(execs.filter((e) => isRun(e.sport)).map((e) => e.executed_on));
-  const other = new Set(actual.map((a) => a.date));
-  return weekPlan
-    .filter((p) => KEY_TYPES.includes(p.type) && p.date < today && !ran.has(p.date) && other.has(p.date))
-    .map((p) => ({ date: p.date, type: p.type, replaced: true }));
 }
