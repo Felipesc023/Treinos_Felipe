@@ -68,12 +68,12 @@ function OtherForm({ date, type }: { date: string; type: string }) {
       </summary>
       <form action={didOther} className="flex flex-col gap-2 border-t border-soft p-3">
         <input type="hidden" name="date" value={date} /><input type="hidden" name="type" value={type} />
-        <div className="grid grid-cols-[1fr_5.5rem] gap-2">
+        <div className="grid grid-cols-[1fr_7.5rem] gap-2">
           <select name="kind" className="input" defaultValue="leve" aria-label="O que você fez">
             {KINDS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
           <label className="relative block">
-            <input name="minutes" type="number" inputMode="numeric" min={5} max={300} defaultValue={45} className="input pr-11" aria-label="Duração em minutos" />
+            <input name="minutes" type="number" inputMode="numeric" min={5} max={300} defaultValue={45} className="input pr-12" aria-label="Duração em minutos" />
             <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-muted" aria-hidden>min</span>
           </label>
         </div>
